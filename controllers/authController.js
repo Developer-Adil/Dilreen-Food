@@ -3,7 +3,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 
 const generateToken = (userId) => {
-  return jwt.sign({ id: userId }, process.env.JWT_SECRET, {
+  return jwt.sign({ id: userId }, process.env.JWT_SECRET || "fallbacksecret", {
     expiresIn: "7d",
   });
 };
@@ -15,14 +15,25 @@ const registerUser = async (req, res) => {
 
     if (!name || !email || !password) {
       return res.status(400).json({
+        success: false,
         message: "Please provide name, email and password",
       });
     }
 
-    const existingUser = await User.findOne({ email });
+    if (password.length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 6 characters",
+      });
+    }
+
+    const existingUser = await User.findOne({
+      email: email.toLowerCase(),
+    });
 
     if (existingUser) {
       return res.status(400).json({
+        success: false,
         message: "User already exists with this email",
       });
     }
@@ -31,11 +42,12 @@ const registerUser = async (req, res) => {
 
     const user = await User.create({
       name,
-      email,
+      email: email.toLowerCase(),
       password: hashedPassword,
     });
 
-    res.status(201).json({
+    return res.status(201).json({
+      success: true,
       message: "User registered successfully",
       user: {
         id: user._id,
@@ -46,7 +58,8 @@ const registerUser = async (req, res) => {
       token: generateToken(user._id),
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
+      success: false,
       message: "Registration failed",
       error: error.message,
     });
@@ -60,14 +73,18 @@ const loginUser = async (req, res) => {
 
     if (!email || !password) {
       return res.status(400).json({
+        success: false,
         message: "Please provide email and password",
       });
     }
 
-    const user = await User.findOne({ email });
+    const user = await User.findOne({
+      email: email.toLowerCase(),
+    });
 
     if (!user) {
       return res.status(401).json({
+        success: false,
         message: "Invalid email or password",
       });
     }
@@ -76,11 +93,13 @@ const loginUser = async (req, res) => {
 
     if (!isPasswordMatch) {
       return res.status(401).json({
+        success: false,
         message: "Invalid email or password",
       });
     }
 
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
       message: "Login successful",
       user: {
         id: user._id,
@@ -91,7 +110,8 @@ const loginUser = async (req, res) => {
       token: generateToken(user._id),
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
+      success: false,
       message: "Login failed",
       error: error.message,
     });
@@ -106,24 +126,32 @@ const updateProfile = async (req, res) => {
 
     if (!user) {
       return res.status(404).json({
+        success: false,
         message: "User not found",
       });
     }
 
-    const emailExists = await User.findOne({ email });
-
-    if (emailExists && emailExists._id.toString() !== user._id.toString()) {
-      return res.status(400).json({
-        message: "Email already used by another account",
+    if (email) {
+      const emailExists = await User.findOne({
+        email: email.toLowerCase(),
       });
+
+      if (emailExists && emailExists._id.toString() !== user._id.toString()) {
+        return res.status(400).json({
+          success: false,
+          message: "Email already used by another account",
+        });
+      }
+
+      user.email = email.toLowerCase();
     }
 
     user.name = name || user.name;
-    user.email = email || user.email;
 
     const updatedUser = await user.save();
 
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
       message: "Profile updated successfully",
       user: {
         id: updatedUser._id,
@@ -133,7 +161,8 @@ const updateProfile = async (req, res) => {
       },
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
+      success: false,
       message: "Failed to update profile",
       error: error.message,
     });
@@ -146,22 +175,32 @@ const changePassword = async (req, res) => {
 
     if (!oldPassword || !newPassword) {
       return res.status(400).json({
+        success: false,
         message: "Please provide old and new password",
       });
     }
 
     if (newPassword.length < 6) {
       return res.status(400).json({
+        success: false,
         message: "New password must be at least 6 characters",
       });
     }
 
     const user = await User.findById(req.user._id);
 
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found",
+      });
+    }
+
     const isMatch = await bcrypt.compare(oldPassword, user.password);
 
     if (!isMatch) {
       return res.status(400).json({
+        success: false,
         message: "Old password is incorrect",
       });
     }
@@ -170,11 +209,13 @@ const changePassword = async (req, res) => {
 
     await user.save();
 
-    res.status(200).json({
+    return res.status(200).json({
+      success: true,
       message: "Password changed successfully",
     });
   } catch (error) {
-    res.status(500).json({
+    return res.status(500).json({
+      success: false,
       message: "Failed to change password",
       error: error.message,
     });
